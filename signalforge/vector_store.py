@@ -629,19 +629,82 @@ def _dedupe_results(results: list[SearchResult]) -> list[SearchResult]:
     deduped = []
     seen = set()
     for result in sorted(results, key=lambda result: result.score, reverse=True):
-        payload = result.payload
-        key = payload.get("document_chunk_id") or payload.get("chunk_id") or (
-            payload.get("chunk_source"),
-            payload.get("accession_number"),
-            payload.get("document_id"),
-            payload.get("section_id"),
-            payload.get("chunk_index"),
-        )
+        key = _result_key(result)
         if key in seen:
             continue
         seen.add(key)
         deduped.append(result)
     return deduped
+
+
+def _result_key(result: SearchResult):
+    payload = result.payload
+    return payload.get("document_chunk_id") or payload.get("chunk_id") or (
+        payload.get("chunk_source"),
+        payload.get("accession_number"),
+        payload.get("document_id"),
+        payload.get("section_id"),
+        payload.get("chunk_index"),
+    )
+
+
+def _allocate_by_score(
+    groups: list[list[SearchResult]],
+    k: int,
+    *,
+    extras: list[SearchResult] | None = None,
+) -> list[SearchResult]:
+    """Pick exactly k results (or all there are) balanced across groups.
+
+    Each group is a ticker or filing, already sorted best first. Slots are filled
+    in rounds: every group offers its next-best result, and a full round is taken
+    whole so each group gets an equal share. The last, partial round goes to the
+    highest scores, so the leftover slots favour the strongest groups and no group
+    gets more than one extra. A group that runs out drops out and the others fill
+    its slots in later rounds.
+
+    ``extras`` (uploaded-document chunks in trend queries) get no guaranteed
+    share: they only compete in the partial round and fill slots the groups
+    cannot. The result is sorted by score so ranks are meaningful.
+    """
+    if k <= 0:
+        return []
+
+    selected: list[SearchResult] = []
+    seen = set()
+    queues = [_unseen(group, seen) for group in groups]
+    pending_extras = list(extras or [])
+
+    def take(result: SearchResult) -> None:
+        seen.add(_result_key(result))
+        selected.append(result)
+
+    while len(selected) < k:
+        queues = [_unseen(queue, seen) for queue in queues]
+        queues = [queue for queue in queues if queue]
+        if not queues:
+            break
+        round_candidates = [queue.pop(0) for queue in queues]
+        slots = k - len(selected)
+        if len(round_candidates) <= slots:
+            for result in round_candidates:
+                if _result_key(result) not in seen:  # same chunk in two groups
+                    take(result)
+            continue
+
+        pool = round_candidates + _unseen(pending_extras, seen)
+        for result in _dedupe_results(pool)[:slots]:
+            take(result)
+        break
+
+    for result in _dedupe_results(_unseen(pending_extras, seen))[: k - len(selected)]:
+        take(result)
+
+    return sorted(selected, key=lambda result: result.score, reverse=True)
+
+
+def _unseen(results: list[SearchResult], seen: set) -> list[SearchResult]:
+    return [result for result in results if _result_key(result) not in seen]
 
 
 def make_vector_id(accession_number: str, section_id: str, chunk_index: int) -> str:
