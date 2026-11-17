@@ -547,7 +547,7 @@ def retrieve_period_chunks(
                         query=query,
                         collection_name=collection_name,
                         embedding_model=embedding_model,
-                        limit=per_accession_limit,
+                        limit=limit,
                         ticker=ticker,
                         section_id=section_id,
                         accession_numbers=[accession_number],
@@ -584,8 +584,7 @@ def retrieve_comparison_chunks(
     accession_numbers: list[str] | None,
     accession_numbers_by_ticker: dict[str, list[str]] | None,
 ) -> list[SearchResult]:
-    per_ticker_limit = max(1, ceil(limit / len(tickers)))
-    results = []
+    groups = []
 
     for ticker in tickers:
         ticker_results = []
@@ -602,7 +601,7 @@ def retrieve_comparison_chunks(
                     query=query,
                     collection_name=collection_name,
                     embedding_model=embedding_model,
-                    limit=per_ticker_limit,
+                    limit=limit,
                     ticker=ticker,
                     section_id=section_id,
                     accession_numbers=ticker_accessions,
@@ -614,15 +613,15 @@ def retrieve_comparison_chunks(
                 query=query,
                 collection_name=collection_name,
                 embedding_model=embedding_model,
-                limit=per_ticker_limit,
+                limit=limit,
                 ticker=ticker,
                 chunk_source="document",
             )
         )
 
-        results.extend(_dedupe_results(ticker_results)[:per_ticker_limit])
+        groups.append(_dedupe_results(ticker_results))
 
-    return _dedupe_results(results)
+    return _allocate_by_score(groups, limit)
 
 
 def _dedupe_results(results: list[SearchResult]) -> list[SearchResult]:

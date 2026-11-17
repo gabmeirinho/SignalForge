@@ -263,10 +263,55 @@ def test_comparison_retrieval_balances_results_by_ticker():
     )
 
     tickers = [result.payload["ticker"] for result in results]
+    assert len(results) == 5
     assert set(tickers) == {"NVDA", "AMD"}
+    # 2 each, and the leftover slot goes to NVDA's third chunk (0.97 > 0.68).
     assert tickers.count("NVDA") == 3
-    assert tickers.count("AMD") == 3
+    assert tickers.count("AMD") == 2
     assert client.query_count == 4
+
+
+def test_comparison_retrieval_gives_leftover_slot_to_higher_next_score():
+    def chunk(ticker, accession, index, score):
+        return {
+            "accession_number": accession,
+            "ticker": ticker,
+            "filing_date": "2026-02-01",
+            "section_id": "1A",
+            "chunk_index": index,
+            "text": f"{ticker} risk {index}.",
+            "score": score,
+        }
+
+    client = FakeVectorClient(
+        [
+            chunk("NVDA", "nvda-2026", 0, 0.99),
+            chunk("NVDA", "nvda-2026", 1, 0.98),
+            chunk("NVDA", "nvda-2026", 2, 0.50),
+            chunk("AMD", "amd-2026", 0, 0.70),
+            chunk("AMD", "amd-2026", 1, 0.69),
+            chunk("AMD", "amd-2026", 2, 0.68),
+        ]
+    )
+
+    results = retrieve_chunks(
+        client,
+        query="Compare NVIDIA and AMD's latest risk factors.",
+        collection_name=COLLECTION,
+        embedding_model=MODEL,
+        limit=5,
+        tickers=["NVDA", "AMD"],
+        section_ids=["1A"],
+        accession_numbers_by_ticker={"NVDA": ["nvda-2026"], "AMD": ["amd-2026"]},
+        intent="comparison",
+    )
+
+    tickers = [result.payload["ticker"] for result in results]
+    assert tickers.count("NVDA") == 2
+    assert tickers.count("AMD") == 3
+    assert [result.score for result in results] == sorted(
+        (result.score for result in results), reverse=True
+    )
 
 
 def test_trend_retrieval_balances_results_by_accession_year():
