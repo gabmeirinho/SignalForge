@@ -558,3 +558,50 @@ def _payload_matches_filter(payload: dict, query_filter) -> bool:
             return False
 
     return True
+
+
+def test_comparison_retrieval_warns_when_k_leaves_a_ticker_out(caplog):
+    client = FakeVectorClient(
+        [
+            {"accession_number": f"{ticker.lower()}-2026", "ticker": ticker, "filing_date": "2026-02-01",
+             "section_id": "1A", "chunk_index": 0, "text": f"{ticker} risk.", "score": score}
+            for ticker, score in [("NVDA", 0.9), ("AMD", 0.8), ("INTC", 0.7)]
+        ]
+    )
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        results = retrieve_chunks(
+            client,
+            query="Compare NVIDIA, AMD and Intel risk factors.",
+            collection_name=COLLECTION,
+            embedding_model=MODEL,
+            limit=2,
+            tickers=["NVDA", "AMD", "INTC"],
+            section_ids=["1A"],
+            accession_numbers_by_ticker={t: [f"{t.lower()}-2026"] for t in ["NVDA", "AMD", "INTC"]},
+            intent="comparison",
+        )
+
+    assert [result.payload["ticker"] for result in results] == ["NVDA", "AMD"]
+    assert "got no results: INTC" in caplog.text
+
+
+def test_trend_retrieval_warns_with_filing_year_when_k_leaves_a_year_out(caplog):
+    years = [2023, 2024, 2025]
+    client = FakeVectorClient([_filing_chunk(year, 0, 0.5 + (year - 2023) * 0.1) for year in years])
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        results = _retrieve_trend(client, years, limit=2)
+
+    assert len(results) == 2
+    assert "got no results: 2023 (qcom-2023)" in caplog.text
+
+
+def test_retrieval_does_not_warn_when_k_covers_every_group(caplog):
+    years = [2024, 2025]
+    client = FakeVectorClient([_filing_chunk(year, 0, 0.5) for year in years])
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        _retrieve_trend(client, years, limit=5)
+
+    assert caplog.text == ""

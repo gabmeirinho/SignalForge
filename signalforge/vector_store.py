@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from qdrant_client import QdrantClient, models
 
 DEFAULT_EMBEDDING_MODEL = "jinaai/jina-embeddings-v2-small-en"
 DEFAULT_COLLECTION = "sec_chunks"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -570,7 +573,16 @@ def retrieve_period_chunks(
             )
         )
 
-    return _allocate_by_score(groups, limit, extras=documents)
+    labels = [
+        _filing_label(accession_number, group)
+        for accession_number, group in zip(accession_numbers, groups, strict=True)
+    ]
+    return _allocate_by_score(groups, limit, extras=documents, labels=labels)
+
+
+def _filing_label(accession_number: str, group: list[SearchResult]) -> str:
+    year = (group[0].payload.get("filing_date") or "")[:4] if group else ""
+    return f"{year} ({accession_number})" if year.isdigit() else accession_number
 
 
 def retrieve_comparison_chunks(
@@ -622,7 +634,7 @@ def retrieve_comparison_chunks(
 
         groups.append(_dedupe_results(ticker_results))
 
-    return _allocate_by_score(groups, limit)
+    return _allocate_by_score(groups, limit, labels=tickers)
 
 
 def _dedupe_results(results: list[SearchResult]) -> list[SearchResult]:
@@ -653,6 +665,7 @@ def _allocate_by_score(
     k: int,
     *,
     extras: list[SearchResult] | None = None,
+    labels: list[str] | None = None,
 ) -> list[SearchResult]:
     """Pick exactly k results (or all there are) balanced across groups.
 
@@ -666,6 +679,9 @@ def _allocate_by_score(
     ``extras`` (uploaded-document chunks in trend queries) get no guaranteed
     share: they only compete in the partial round and fill slots the groups
     cannot. The result is sorted by score so ranks are meaningful.
+
+    When k is smaller than the number of groups, some groups cannot get a slot;
+    a warning names them using ``labels`` (one per group). Selection is unchanged.
     """
     if k <= 0:
         return []
@@ -700,7 +716,32 @@ def _allocate_by_score(
     for result in _dedupe_results(_unseen(pending_extras, seen))[: k - len(selected)]:
         take(result)
 
+    if k < len(groups):
+        _warn_about_groups_left_out(groups, seen, k=k, labels=labels)
+
     return sorted(selected, key=lambda result: result.score, reverse=True)
+
+
+def _warn_about_groups_left_out(
+    groups: list[list[SearchResult]],
+    selected_keys: set,
+    *,
+    k: int,
+    labels: list[str] | None,
+) -> None:
+    """Log the groups that had results but got no slot because k < groups."""
+    left_out = [
+        labels[index] if labels else f"group {index}"
+        for index, group in enumerate(groups)
+        if group and not any(_result_key(result) in selected_keys for result in group)
+    ]
+    if left_out:
+        logger.warning(
+            "k=%d is smaller than the %d groups, so these got no results: %s",
+            k,
+            len(groups),
+            ", ".join(left_out),
+        )
 
 
 def _unseen(results: list[SearchResult], seen: set) -> list[SearchResult]:
