@@ -1,7 +1,6 @@
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from math import ceil
 from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urlparse
@@ -534,8 +533,7 @@ def retrieve_period_chunks(
     section_ids: list[str],
     accession_numbers: list[str],
 ) -> list[SearchResult]:
-    per_accession_limit = max(1, ceil(limit / len(accession_numbers)))
-    results = []
+    groups = []
 
     for accession_number in accession_numbers:
         accession_results = []
@@ -554,10 +552,13 @@ def retrieve_period_chunks(
                     )
                 )
 
-        results.extend(_dedupe_results(accession_results)[:per_accession_limit])
+        groups.append(_dedupe_results(accession_results))
 
+    # Uploaded documents have no filing year, so they get no guaranteed share:
+    # they only compete for slots left after every filing has its equal share.
+    documents = []
     for ticker in tickers or [None]:
-        results.extend(
+        documents.extend(
             semantic_search(
                 client,
                 query=query,
@@ -569,7 +570,7 @@ def retrieve_period_chunks(
             )
         )
 
-    return _dedupe_results(results)
+    return _allocate_by_score(groups, limit, extras=documents)
 
 
 def retrieve_comparison_chunks(

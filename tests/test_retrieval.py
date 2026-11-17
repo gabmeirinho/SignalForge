@@ -383,6 +383,98 @@ def test_trend_retrieval_balances_results_by_accession_year():
     assert client.query_count == 6
 
 
+def _filing_chunk(year: int, index: int, score: float) -> dict:
+    return {
+        "accession_number": f"qcom-{year}",
+        "ticker": "QCOM",
+        "filing_date": f"{year}-11-01",
+        "section_id": "1A",
+        "chunk_index": index,
+        "text": f"QCOM {year} risk {index}.",
+        "score": score,
+    }
+
+
+def _document_chunk(chunk_id: int, score: float) -> dict:
+    return {
+        "chunk_source": "document",
+        "document_id": 7,
+        "document_chunk_id": chunk_id,
+        "ticker": "QCOM",
+        "chunk_index": chunk_id,
+        "text": f"Uploaded note {chunk_id}.",
+        "score": score,
+    }
+
+
+def _retrieve_trend(client, years: list[int], limit: int = 5):
+    return retrieve_chunks(
+        client,
+        query="How have Qualcomm's risk factors changed over time?",
+        collection_name=COLLECTION,
+        embedding_model=MODEL,
+        limit=limit,
+        tickers=["QCOM"],
+        section_ids=["1A"],
+        accession_numbers=[f"qcom-{year}" for year in years],
+        intent="trend",
+        time_scope="all_available",
+    )
+
+
+def test_trend_retrieval_gives_documents_no_slot_when_years_fill_k():
+    years = [2021, 2022, 2023, 2024, 2025]
+    client = FakeVectorClient(
+        [_filing_chunk(year, 0, 0.50) for year in years] + [_document_chunk(1, 0.99)]
+    )
+
+    results = _retrieve_trend(client, years)
+
+    assert len(results) == 5
+    assert {result.payload["filing_date"][:4] for result in results} == {
+        str(year) for year in years
+    }
+    assert all(result.payload.get("chunk_source") != "document" for result in results)
+
+
+def test_trend_retrieval_splits_k_across_years_and_document_competes_for_leftover():
+    filings = [
+        _filing_chunk(2025, 0, 0.90),
+        _filing_chunk(2025, 1, 0.82),
+        _filing_chunk(2025, 2, 0.70),
+        _filing_chunk(2024, 0, 0.85),
+        _filing_chunk(2024, 1, 0.78),
+        _filing_chunk(2024, 2, 0.65),
+    ]
+
+    winning = _retrieve_trend(FakeVectorClient(filings + [_document_chunk(1, 0.80)]), [2024, 2025])
+    sources = [result.payload.get("chunk_source", "sec_filing") for result in winning]
+    years = [result.payload["filing_date"][:4] for result in winning if "filing_date" in result.payload]
+    assert len(winning) == 5
+    assert sources.count("document") == 1
+    assert years.count("2025") == 2 and years.count("2024") == 2
+
+    losing = _retrieve_trend(FakeVectorClient(filings + [_document_chunk(1, 0.60)]), [2024, 2025])
+    years = [result.payload["filing_date"][:4] for result in losing if "filing_date" in result.payload]
+    assert len(losing) == 5
+    assert all(result.payload.get("chunk_source") != "document" for result in losing)
+    assert years.count("2025") == 3 and years.count("2024") == 2
+
+
+def test_trend_retrieval_fills_with_documents_when_filings_run_out():
+    client = FakeVectorClient(
+        [_filing_chunk(2024, 0, 0.90), _filing_chunk(2025, 0, 0.80)]
+        + [_document_chunk(chunk_id, 0.5 - chunk_id * 0.01) for chunk_id in range(1, 6)]
+    )
+
+    results = _retrieve_trend(client, [2024, 2025])
+
+    sources = [result.payload.get("chunk_source", "sec_filing") for result in results]
+    assert len(results) == 5
+    assert sources.count("sec_filing") == 2
+    assert sources.count("document") == 3
+
+
 def _insert_ready_filing(connection, *, accession_number: str, ticker: str, filing_date: str) -> None:
     filing_id = upsert_filing(
         connection,
