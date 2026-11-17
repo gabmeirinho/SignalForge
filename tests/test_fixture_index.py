@@ -128,5 +128,6 @@ def test_retrieval_stays_inside_each_case_scope(built_fixture):
             assert labels == [], case["id"]
             continue
         assert labels, case["id"]
+        assert len(labels) <= (case["expected"].get("top_k") or 5), case["id"]
         assert len(labels) == len(set(labels)), case["id"]
         assert all(case_model.in_scope(corpus[label]) for label in labels), case["id"]

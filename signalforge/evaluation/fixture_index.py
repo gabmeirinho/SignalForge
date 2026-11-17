@@ -12,6 +12,7 @@ corpus gets a synthetic accession number, and ``FixtureIndex`` resolves a case's
 year scope to those numbers instead.
 """
 
+import logging
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
+from signalforge.evaluation.cutoff import cut_at_k, resolve_k
 from signalforge.evaluation.dataset import DEFAULT_DATASET, LoadedDataset
 from signalforge.sections import SECTION_TITLES
 from signalforge.vector_store import (
@@ -29,6 +31,8 @@ from signalforge.vector_store import (
     retrieve_chunks,
 )
 
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_FIXTURE_DATASET = DEFAULT_DATASET.parent / "benchmark-v2.json"
 DEFAULT_FIXTURE_QDRANT_PATH = "data/fixture_qdrant"
@@ -184,19 +188,22 @@ def retrieve_for_case(
     """Run real retrieval against the fixture index with the case's expected plan.
 
     Cases with no tickers or no in-scope filings return nothing, as the query
-    pipeline does when the plan resolves to no ready filings.
+    pipeline does when the plan resolves to no ready filings. Only the first k
+    results are returned (the case's ``top_k``, else ``limit``), so metrics built
+    on this count exactly k; an overflow from retrieval is logged.
     """
     expected = case["expected"]
+    k = resolve_k(expected, limit)
     accessions_by_ticker = fixture.accessions_by_ticker(case)
     accessions = sorted({a for ticker_accessions in accessions_by_ticker.values() for a in ticker_accessions})
     if not accessions:
         return []
-    return retrieve_chunks(
+    results = retrieve_chunks(
         client,
         query=query or case["question"],
         collection_name=fixture.collection,
         embedding_model=fixture.embedding_model,
-        limit=limit,
+        limit=k,
         tickers=expected.get("tickers") or [],
         section_ids=expected.get("sections") or [],
         accession_numbers=accessions,
@@ -204,3 +211,7 @@ def retrieve_for_case(
         intent=expected.get("intent", "summary"),
         time_scope=expected.get("time_scope", "latest"),
     )
+    results, overflow = cut_at_k(results, k)
+    for message in overflow:
+        logger.warning("%s: %s", case["id"], message)
+    return results
