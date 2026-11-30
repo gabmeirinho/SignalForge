@@ -263,10 +263,55 @@ def test_comparison_retrieval_balances_results_by_ticker():
     )
 
     tickers = [result.payload["ticker"] for result in results]
+    assert len(results) == 5
     assert set(tickers) == {"NVDA", "AMD"}
+    # 2 each, and the leftover slot goes to NVDA's third chunk (0.97 > 0.68).
     assert tickers.count("NVDA") == 3
-    assert tickers.count("AMD") == 3
+    assert tickers.count("AMD") == 2
     assert client.query_count == 4
+
+
+def test_comparison_retrieval_gives_leftover_slot_to_higher_next_score():
+    def chunk(ticker, accession, index, score):
+        return {
+            "accession_number": accession,
+            "ticker": ticker,
+            "filing_date": "2026-02-01",
+            "section_id": "1A",
+            "chunk_index": index,
+            "text": f"{ticker} risk {index}.",
+            "score": score,
+        }
+
+    client = FakeVectorClient(
+        [
+            chunk("NVDA", "nvda-2026", 0, 0.99),
+            chunk("NVDA", "nvda-2026", 1, 0.98),
+            chunk("NVDA", "nvda-2026", 2, 0.50),
+            chunk("AMD", "amd-2026", 0, 0.70),
+            chunk("AMD", "amd-2026", 1, 0.69),
+            chunk("AMD", "amd-2026", 2, 0.68),
+        ]
+    )
+
+    results = retrieve_chunks(
+        client,
+        query="Compare NVIDIA and AMD's latest risk factors.",
+        collection_name=COLLECTION,
+        embedding_model=MODEL,
+        limit=5,
+        tickers=["NVDA", "AMD"],
+        section_ids=["1A"],
+        accession_numbers_by_ticker={"NVDA": ["nvda-2026"], "AMD": ["amd-2026"]},
+        intent="comparison",
+    )
+
+    tickers = [result.payload["ticker"] for result in results]
+    assert tickers.count("NVDA") == 2
+    assert tickers.count("AMD") == 3
+    assert [result.score for result in results] == sorted(
+        (result.score for result in results), reverse=True
+    )
 
 
 def test_trend_retrieval_balances_results_by_accession_year():
@@ -336,6 +381,98 @@ def test_trend_retrieval_balances_results_by_accession_year():
     years = {result.payload["filing_date"][:4] for result in results}
     assert years == {"2021", "2022", "2023", "2024", "2025"}
     assert client.query_count == 6
+
+
+def _filing_chunk(year: int, index: int, score: float) -> dict:
+    return {
+        "accession_number": f"qcom-{year}",
+        "ticker": "QCOM",
+        "filing_date": f"{year}-11-01",
+        "section_id": "1A",
+        "chunk_index": index,
+        "text": f"QCOM {year} risk {index}.",
+        "score": score,
+    }
+
+
+def _document_chunk(chunk_id: int, score: float) -> dict:
+    return {
+        "chunk_source": "document",
+        "document_id": 7,
+        "document_chunk_id": chunk_id,
+        "ticker": "QCOM",
+        "chunk_index": chunk_id,
+        "text": f"Uploaded note {chunk_id}.",
+        "score": score,
+    }
+
+
+def _retrieve_trend(client, years: list[int], limit: int = 5):
+    return retrieve_chunks(
+        client,
+        query="How have Qualcomm's risk factors changed over time?",
+        collection_name=COLLECTION,
+        embedding_model=MODEL,
+        limit=limit,
+        tickers=["QCOM"],
+        section_ids=["1A"],
+        accession_numbers=[f"qcom-{year}" for year in years],
+        intent="trend",
+        time_scope="all_available",
+    )
+
+
+def test_trend_retrieval_gives_documents_no_slot_when_years_fill_k():
+    years = [2021, 2022, 2023, 2024, 2025]
+    client = FakeVectorClient(
+        [_filing_chunk(year, 0, 0.50) for year in years] + [_document_chunk(1, 0.99)]
+    )
+
+    results = _retrieve_trend(client, years)
+
+    assert len(results) == 5
+    assert {result.payload["filing_date"][:4] for result in results} == {
+        str(year) for year in years
+    }
+    assert all(result.payload.get("chunk_source") != "document" for result in results)
+
+
+def test_trend_retrieval_splits_k_across_years_and_document_competes_for_leftover():
+    filings = [
+        _filing_chunk(2025, 0, 0.90),
+        _filing_chunk(2025, 1, 0.82),
+        _filing_chunk(2025, 2, 0.70),
+        _filing_chunk(2024, 0, 0.85),
+        _filing_chunk(2024, 1, 0.78),
+        _filing_chunk(2024, 2, 0.65),
+    ]
+
+    winning = _retrieve_trend(FakeVectorClient(filings + [_document_chunk(1, 0.80)]), [2024, 2025])
+    sources = [result.payload.get("chunk_source", "sec_filing") for result in winning]
+    years = [result.payload["filing_date"][:4] for result in winning if "filing_date" in result.payload]
+    assert len(winning) == 5
+    assert sources.count("document") == 1
+    assert years.count("2025") == 2 and years.count("2024") == 2
+
+    losing = _retrieve_trend(FakeVectorClient(filings + [_document_chunk(1, 0.60)]), [2024, 2025])
+    years = [result.payload["filing_date"][:4] for result in losing if "filing_date" in result.payload]
+    assert len(losing) == 5
+    assert all(result.payload.get("chunk_source") != "document" for result in losing)
+    assert years.count("2025") == 3 and years.count("2024") == 2
+
+
+def test_trend_retrieval_fills_with_documents_when_filings_run_out():
+    client = FakeVectorClient(
+        [_filing_chunk(2024, 0, 0.90), _filing_chunk(2025, 0, 0.80)]
+        + [_document_chunk(chunk_id, 0.5 - chunk_id * 0.01) for chunk_id in range(1, 6)]
+    )
+
+    results = _retrieve_trend(client, [2024, 2025])
+
+    sources = [result.payload.get("chunk_source", "sec_filing") for result in results]
+    assert len(results) == 5
+    assert sources.count("sec_filing") == 2
+    assert sources.count("document") == 3
 
 
 def _insert_ready_filing(connection, *, accession_number: str, ticker: str, filing_date: str) -> None:
@@ -421,3 +558,50 @@ def _payload_matches_filter(payload: dict, query_filter) -> bool:
             return False
 
     return True
+
+
+def test_comparison_retrieval_warns_when_k_leaves_a_ticker_out(caplog):
+    client = FakeVectorClient(
+        [
+            {"accession_number": f"{ticker.lower()}-2026", "ticker": ticker, "filing_date": "2026-02-01",
+             "section_id": "1A", "chunk_index": 0, "text": f"{ticker} risk.", "score": score}
+            for ticker, score in [("NVDA", 0.9), ("AMD", 0.8), ("INTC", 0.7)]
+        ]
+    )
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        results = retrieve_chunks(
+            client,
+            query="Compare NVIDIA, AMD and Intel risk factors.",
+            collection_name=COLLECTION,
+            embedding_model=MODEL,
+            limit=2,
+            tickers=["NVDA", "AMD", "INTC"],
+            section_ids=["1A"],
+            accession_numbers_by_ticker={t: [f"{t.lower()}-2026"] for t in ["NVDA", "AMD", "INTC"]},
+            intent="comparison",
+        )
+
+    assert [result.payload["ticker"] for result in results] == ["NVDA", "AMD"]
+    assert "got no results: INTC" in caplog.text
+
+
+def test_trend_retrieval_warns_with_filing_year_when_k_leaves_a_year_out(caplog):
+    years = [2023, 2024, 2025]
+    client = FakeVectorClient([_filing_chunk(year, 0, 0.5 + (year - 2023) * 0.1) for year in years])
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        results = _retrieve_trend(client, years, limit=2)
+
+    assert len(results) == 2
+    assert "got no results: 2023 (qcom-2023)" in caplog.text
+
+
+def test_retrieval_does_not_warn_when_k_covers_every_group(caplog):
+    years = [2024, 2025]
+    client = FakeVectorClient([_filing_chunk(year, 0, 0.5) for year in years])
+
+    with caplog.at_level("WARNING", logger="signalforge.vector_store"):
+        _retrieve_trend(client, years, limit=5)
+
+    assert caplog.text == ""

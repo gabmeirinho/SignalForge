@@ -128,7 +128,19 @@ dataset hash and embedding model, and is reused until either changes:
 uv run python -m signalforge.cli.build_fixture_index
 ```
 
-The test suite has 176 Python tests (plus an optional Postgres profile) and
+Retrieval on the fixture index is scored with recall@k and MRR, counting only
+required (grade 2) passages. Recall@k is the share of a case's required passages
+in its top k results. MRR averages 1 / the rank of the first required passage
+(0 when none is retrieved), so it rewards putting the needed evidence first.
+Missing-evidence cases have nothing to find and are reported separately. The
+baseline at k=5 is mean recall@k 0.898 and MRR 0.620 over 20 answerable cases,
+with trend (0.58 / 0.25) and comparison (0.75 / 0.60) cases weakest:
+
+```bash
+uv run python -m signalforge.cli.score_retrieval --json reports/retrieval-scores.json
+```
+
+The test suite has 224 Python tests (plus an optional Postgres profile) and
 frontend tests with Vitest.
 
 ## Quickstart
@@ -179,8 +191,8 @@ docker compose up --build
   cross-encoder reranker.
 - Retrieval is dense-only. A hybrid BM25 and dense setup would help with exact
   financial terms and figures.
-- Retrieval and answer scores still need recall@k and MRR computed against the
-  benchmark v2 relevance labels on the fixture index.
+- Answer quality is not yet scored against the benchmark v2 labels; retrieval
+  is (recall@k and MRR on the fixture index).
 - Source discovery uses heuristics, and article extraction is tuned to the
   sources ingested so far.
 

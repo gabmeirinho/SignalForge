@@ -1,7 +1,7 @@
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from math import ceil
 from pathlib import Path
 from typing import Callable, Iterable
 from urllib.parse import urlparse
@@ -11,6 +11,8 @@ from qdrant_client import QdrantClient, models
 
 DEFAULT_EMBEDDING_MODEL = "jinaai/jina-embeddings-v2-small-en"
 DEFAULT_COLLECTION = "sec_chunks"
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -534,8 +536,7 @@ def retrieve_period_chunks(
     section_ids: list[str],
     accession_numbers: list[str],
 ) -> list[SearchResult]:
-    per_accession_limit = max(1, ceil(limit / len(accession_numbers)))
-    results = []
+    groups = []
 
     for accession_number in accession_numbers:
         accession_results = []
@@ -547,17 +548,20 @@ def retrieve_period_chunks(
                         query=query,
                         collection_name=collection_name,
                         embedding_model=embedding_model,
-                        limit=per_accession_limit,
+                        limit=limit,
                         ticker=ticker,
                         section_id=section_id,
                         accession_numbers=[accession_number],
                     )
                 )
 
-        results.extend(_dedupe_results(accession_results)[:per_accession_limit])
+        groups.append(_dedupe_results(accession_results))
 
+    # Uploaded documents have no filing year, so they get no guaranteed share:
+    # they only compete for slots left after every filing has its equal share.
+    documents = []
     for ticker in tickers or [None]:
-        results.extend(
+        documents.extend(
             semantic_search(
                 client,
                 query=query,
@@ -569,7 +573,16 @@ def retrieve_period_chunks(
             )
         )
 
-    return _dedupe_results(results)
+    labels = [
+        _filing_label(accession_number, group)
+        for accession_number, group in zip(accession_numbers, groups, strict=True)
+    ]
+    return _allocate_by_score(groups, limit, extras=documents, labels=labels)
+
+
+def _filing_label(accession_number: str, group: list[SearchResult]) -> str:
+    year = (group[0].payload.get("filing_date") or "")[:4] if group else ""
+    return f"{year} ({accession_number})" if year.isdigit() else accession_number
 
 
 def retrieve_comparison_chunks(
@@ -584,8 +597,7 @@ def retrieve_comparison_chunks(
     accession_numbers: list[str] | None,
     accession_numbers_by_ticker: dict[str, list[str]] | None,
 ) -> list[SearchResult]:
-    per_ticker_limit = max(1, ceil(limit / len(tickers)))
-    results = []
+    groups = []
 
     for ticker in tickers:
         ticker_results = []
@@ -602,7 +614,7 @@ def retrieve_comparison_chunks(
                     query=query,
                     collection_name=collection_name,
                     embedding_model=embedding_model,
-                    limit=per_ticker_limit,
+                    limit=limit,
                     ticker=ticker,
                     section_id=section_id,
                     accession_numbers=ticker_accessions,
@@ -614,34 +626,126 @@ def retrieve_comparison_chunks(
                 query=query,
                 collection_name=collection_name,
                 embedding_model=embedding_model,
-                limit=per_ticker_limit,
+                limit=limit,
                 ticker=ticker,
                 chunk_source="document",
             )
         )
 
-        results.extend(_dedupe_results(ticker_results)[:per_ticker_limit])
+        groups.append(_dedupe_results(ticker_results))
 
-    return _dedupe_results(results)
+    return _allocate_by_score(groups, limit, labels=tickers)
 
 
 def _dedupe_results(results: list[SearchResult]) -> list[SearchResult]:
     deduped = []
     seen = set()
     for result in sorted(results, key=lambda result: result.score, reverse=True):
-        payload = result.payload
-        key = payload.get("document_chunk_id") or payload.get("chunk_id") or (
-            payload.get("chunk_source"),
-            payload.get("accession_number"),
-            payload.get("document_id"),
-            payload.get("section_id"),
-            payload.get("chunk_index"),
-        )
+        key = _result_key(result)
         if key in seen:
             continue
         seen.add(key)
         deduped.append(result)
     return deduped
+
+
+def _result_key(result: SearchResult):
+    payload = result.payload
+    return payload.get("document_chunk_id") or payload.get("chunk_id") or (
+        payload.get("chunk_source"),
+        payload.get("accession_number"),
+        payload.get("document_id"),
+        payload.get("section_id"),
+        payload.get("chunk_index"),
+    )
+
+
+def _allocate_by_score(
+    groups: list[list[SearchResult]],
+    k: int,
+    *,
+    extras: list[SearchResult] | None = None,
+    labels: list[str] | None = None,
+) -> list[SearchResult]:
+    """Pick exactly k results (or all there are) balanced across groups.
+
+    Each group is a ticker or filing, already sorted best first. Slots are filled
+    in rounds: every group offers its next-best result, and a full round is taken
+    whole so each group gets an equal share. The last, partial round goes to the
+    highest scores, so the leftover slots favour the strongest groups and no group
+    gets more than one extra. A group that runs out drops out and the others fill
+    its slots in later rounds.
+
+    ``extras`` (uploaded-document chunks in trend queries) get no guaranteed
+    share: they only compete in the partial round and fill slots the groups
+    cannot. The result is sorted by score so ranks are meaningful.
+
+    When k is smaller than the number of groups, some groups cannot get a slot;
+    a warning names them using ``labels`` (one per group). Selection is unchanged.
+    """
+    if k <= 0:
+        return []
+
+    selected: list[SearchResult] = []
+    seen = set()
+    queues = [_unseen(group, seen) for group in groups]
+    pending_extras = list(extras or [])
+
+    def take(result: SearchResult) -> None:
+        seen.add(_result_key(result))
+        selected.append(result)
+
+    while len(selected) < k:
+        queues = [_unseen(queue, seen) for queue in queues]
+        queues = [queue for queue in queues if queue]
+        if not queues:
+            break
+        round_candidates = [queue.pop(0) for queue in queues]
+        slots = k - len(selected)
+        if len(round_candidates) <= slots:
+            for result in round_candidates:
+                if _result_key(result) not in seen:  # same chunk in two groups
+                    take(result)
+            continue
+
+        pool = round_candidates + _unseen(pending_extras, seen)
+        for result in _dedupe_results(pool)[:slots]:
+            take(result)
+        break
+
+    for result in _dedupe_results(_unseen(pending_extras, seen))[: k - len(selected)]:
+        take(result)
+
+    if k < len(groups):
+        _warn_about_groups_left_out(groups, seen, k=k, labels=labels)
+
+    return sorted(selected, key=lambda result: result.score, reverse=True)
+
+
+def _warn_about_groups_left_out(
+    groups: list[list[SearchResult]],
+    selected_keys: set,
+    *,
+    k: int,
+    labels: list[str] | None,
+) -> None:
+    """Log the groups that had results but got no slot because k < groups."""
+    left_out = [
+        labels[index] if labels else f"group {index}"
+        for index, group in enumerate(groups)
+        if group and not any(_result_key(result) in selected_keys for result in group)
+    ]
+    if left_out:
+        logger.warning(
+            "k=%d is smaller than the %d groups, so these got no results: %s",
+            k,
+            len(groups),
+            ", ".join(left_out),
+        )
+
+
+def _unseen(results: list[SearchResult], seen: set) -> list[SearchResult]:
+    return [result for result in results if _result_key(result) not in seen]
 
 
 def make_vector_id(accession_number: str, section_id: str, chunk_index: int) -> str:

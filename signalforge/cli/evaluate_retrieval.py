@@ -5,6 +5,7 @@ from pathlib import Path
 
 from signalforge.answer_generator import format_source_label
 from signalforge.config import RuntimeConfig
+from signalforge.evaluation.cutoff import cut_at_k, resolve_k
 from signalforge.evaluation.dataset import DEFAULT_DATASET, load_dataset
 from signalforge.storage import connect_database, get_ready_accession_numbers, initialize_database
 from signalforge.vector_store import (
@@ -70,7 +71,7 @@ def evaluate_case(
     expected = case["expected"]
     tickers = expected.get("tickers") or []
     sections = expected.get("sections") or []
-    top_k = int(expected.get("top_k") or limit)
+    k = resolve_k(expected, limit)
     accessions_by_ticker = select_ready_accessions_by_ticker(
         connection,
         case=case,
@@ -101,7 +102,7 @@ def evaluate_case(
         query=case["question"],
         collection_name=collection,
         embedding_model=model,
-        limit=max(top_k, limit),
+        limit=k,
         tickers=tickers,
         section_ids=sections,
         accession_numbers=accessions,
@@ -109,6 +110,8 @@ def evaluate_case(
         intent=expected.get("intent", "summary"),
         time_scope=expected.get("time_scope", "latest"),
     )
+    results, overflow_failures = cut_at_k(results, k)
+    print(f"Scoring the top {k} results")
     print_retrieved_chunks(results, preview_chars=preview_chars, show_full_text=show_full_text)
 
     expected_years = sorted(
@@ -122,7 +125,10 @@ def evaluate_case(
             )
         }
     )
-    return compare_retrieved_scope(results, expected, expected_years=expected_years), len(results)
+    failures = overflow_failures + compare_retrieved_scope(
+        results, expected, expected_years=expected_years
+    )
+    return failures, len(results)
 
 
 def select_ready_accessions_by_ticker(
