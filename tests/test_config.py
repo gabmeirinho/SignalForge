@@ -16,7 +16,7 @@ def test_runtime_config_prefers_urls_over_local_paths(monkeypatch):
 
     assert config.database_target == "postgresql://localhost/signalforge"
     assert config.qdrant_target == "http://localhost:6333"
-    assert config.collection == "wrong_chunks"  # BREAK ON PURPOSE: CI demo, revert me
+    assert config.collection == "custom_chunks"
     assert config.embedding_model == "custom-embedding"
     assert config.planner_model == "custom-planner"
     assert config.answer_model == "custom-answer"
