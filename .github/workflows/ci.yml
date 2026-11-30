@@ -1,0 +1,63 @@
+# Name shown in the GitHub "Actions" tab and on PR checks.
+name: CI
+
+# WHEN to run: every push to main, and every pull request targeting main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# If you push twice quickly to the same branch, cancel the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Jobs run in parallel, each on a fresh virtual machine ("runner").
+jobs:
+  python:
+    name: Python (lint + tests)
+    runs-on: ubuntu-latest
+    steps:
+      # 1. Download your repo's code onto the runner.
+      - uses: actions/checkout@v4
+
+      # 2. Install uv (and Python), with dependency caching between runs.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      # 3. Install exactly what uv.lock says (fails if the lockfile is stale).
+      - name: Install dependencies
+        run: uv sync --extra dev --locked
+
+      # 4. Lint. A non-zero exit code fails the job.
+      - name: Ruff
+        run: uv run ruff check signalforge tests
+
+      # 5. Tests. Postgres tests auto-skip because the env var isn't set.
+      - name: Pytest
+        run: uv run pytest
+
+  frontend:
+    name: Frontend (build + tests)
+    runs-on: ubuntu-latest
+    # Run these steps from inside the frontend/ folder.
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # npm ci = clean install from package-lock.json (the CI-friendly npm install).
+      - run: npm ci
+      - run: npm test
+      # Type-check + production build catches TypeScript errors.
+      - run: npm run build
