@@ -1,0 +1,376 @@
+{
+  "dataset_version": "2.0",
+  "dataset_sha256": "82c84629dfdfa8af062f6a4a3a1e4e5ee7466f8225fe23d2e40ea8a6d9c2d737",
+  "embedding_model": "jinaai/jina-embeddings-v2-small-en",
+  "default_k": 5,
+  "overall": {
+    "scored": 20,
+    "recall_at_k": 0.8983333333333332,
+    "mrr": 0.62
+  },
+  "by_query_class": {
+    "comparison": {
+      "scored": 4,
+      "recall_at_k": 0.75,
+      "mrr": 0.6
+    },
+    "conflicting_source": {
+      "scored": 3,
+      "recall_at_k": 1.0,
+      "mrr": 1.0
+    },
+    "lookup": {
+      "scored": 6,
+      "recall_at_k": 1.0,
+      "mrr": 0.47222222222222227
+    },
+    "synthesis": {
+      "scored": 5,
+      "recall_at_k": 0.96,
+      "mrr": 0.7333333333333333
+    },
+    "trend": {
+      "scored": 2,
+      "recall_at_k": 0.5833333333333333,
+      "mrr": 0.25
+    }
+  },
+  "unscored_case_ids": [
+    "unavailable_company",
+    "unavailable_year",
+    "out_of_scope_section",
+    "completely_irrelevant_query"
+  ],
+  "cases": [
+    {
+      "id": "latest_risk_factors",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.25,
+      "first_hit_rank": 4,
+      "retrieved": [
+        "fx:nvda-2026-1a-summary-heading",
+        "fx:nvda-2026-1a-intro",
+        "fx:nvda-2026-1a-forward-looking",
+        "fx:nvda-2026-1a-supply-concentration",
+        "fx:nvda-2026-1a-export-controls"
+      ],
+      "missed": []
+    },
+    {
+      "id": "business_overview",
+      "query_class": "synthesis",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:amzn-2026-1-business",
+        "fx:amzn-2026-1-competition",
+        "fx:amzn-2026-1-intellectual-property",
+        "fx:amzn-2026-1-seasonality",
+        "fx:amzn-2026-1-human-capital"
+      ],
+      "missed": []
+    },
+    {
+      "id": "management_discussion",
+      "query_class": "synthesis",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
+      "first_hit_rank": 3,
+      "retrieved": [
+        "fx:meta-2026-7-intro",
+        "fx:meta-2026-7-capex-view-a",
+        "fx:meta-2026-7-expenses-infrastructure",
+        "fx:meta-2026-7-capex-view-b",
+        "fx:meta-2026-7-segment-growth"
+      ],
+      "missed": []
+    },
+    {
+      "id": "market_risk",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
+      "first_hit_rank": 3,
+      "retrieved": [
+        "fx:msft-2025-7a-sensitivity-table",
+        "fx:msft-2025-7a-equity-price",
+        "fx:msft-2025-7a-foreign-exchange",
+        "fx:msft-2025-7a-intro",
+        "fx:msft-2025-7a-credit-risk"
+      ],
+      "missed": []
+    },
+    {
+      "id": "financial_fact",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:amd-2026-7-revenue",
+        "fx:amd-2026-7-segment-definitions",
+        "fx:amd-2026-7-gross-margin-view-a",
+        "fx:amd-2026-7-gross-margin-view-b",
+        "fx:amd-2026-7-liquidity"
+      ],
+      "missed": []
+    },
+    {
+      "id": "company_comparison",
+      "query_class": "comparison",
+      "k": 5,
+      "recall_at_k": 0.5,
+      "reciprocal_rank": 0.2,
+      "first_hit_rank": 5,
+      "retrieved": [
+        "fx:nvda-2026-1a-forward-looking",
+        "fx:nvda-2026-1a-intro",
+        "fx:amd-2026-1a-intro",
+        "fx:nvda-2026-1a-summary-heading",
+        "fx:amd-2026-1a-manufacturing-capacity"
+      ],
+      "missed": [
+        "fx:nvda-2026-1a-supply-concentration"
+      ]
+    },
+    {
+      "id": "two_company_market_risk_comparison",
+      "query_class": "comparison",
+      "k": 5,
+      "recall_at_k": 0.5,
+      "reciprocal_rank": 0.2,
+      "first_hit_rank": 5,
+      "retrieved": [
+        "fx:googl-2026-7a-intro",
+        "fx:msft-2025-7a-sensitivity-table",
+        "fx:msft-2025-7a-equity-price",
+        "fx:googl-2026-7a-equity-investments",
+        "fx:msft-2025-7a-foreign-exchange"
+      ],
+      "missed": [
+        "fx:googl-2026-7a-interest-rate"
+      ]
+    },
+    {
+      "id": "two_company_risk_summary",
+      "query_class": "synthesis",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:meta-2026-1a-cybersecurity",
+        "fx:googl-2026-1a-cybersecurity",
+        "fx:googl-2026-1a-intro",
+        "fx:meta-2026-1a-intro",
+        "fx:meta-2026-1a-regulatory-scrutiny"
+      ],
+      "missed": []
+    },
+    {
+      "id": "previous_period",
+      "query_class": "comparison",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:nvda-2025-7-revenue",
+        "fx:nvda-2026-7-revenue",
+        "fx:nvda-2025-7-cash-flows",
+        "fx:nvda-2026-7-operating-expenses",
+        "fx:nvda-2026-7-stock-compensation"
+      ],
+      "missed": []
+    },
+    {
+      "id": "historical_trend",
+      "query_class": "trend",
+      "k": 5,
+      "recall_at_k": 0.5,
+      "reciprocal_rank": 0.25,
+      "first_hit_rank": 4,
+      "retrieved": [
+        "fx:qcom-2023-1a-intro",
+        "fx:qcom-2025-1a-intro",
+        "fx:qcom-2022-1a-intro",
+        "fx:qcom-2021-1a-supplier-concentration",
+        "fx:qcom-2024-1a-customer-concentration"
+      ],
+      "missed": [
+        "fx:qcom-2025-1a-diversified-sourcing"
+      ]
+    },
+    {
+      "id": "specific_historical_year",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "first_hit_rank": 2,
+      "retrieved": [
+        "fx:avgo-2022-1-acquisition-strategy",
+        "fx:avgo-2022-1-semiconductor-products",
+        "fx:avgo-2022-1-backlog",
+        "fx:avgo-2022-1-customers",
+        "fx:avgo-2022-1-human-capital"
+      ],
+      "missed": []
+    },
+    {
+      "id": "multi_ticker_financial_comparison",
+      "query_class": "comparison",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:amzn-2026-7-segment-growth",
+        "fx:meta-2026-7-segment-growth",
+        "fx:meta-2026-7-intro",
+        "fx:googl-2026-7-segment-growth",
+        "fx:googl-2026-7-advertising-demand"
+      ],
+      "missed": []
+    },
+    {
+      "id": "multi_section_single_ticker",
+      "query_class": "synthesis",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.3333333333333333,
+      "first_hit_rank": 3,
+      "retrieved": [
+        "fx:mu-2025-1-available-information",
+        "fx:mu-2025-7a-intro",
+        "fx:mu-2025-1-memory-products",
+        "fx:mu-2025-7a-currency",
+        "fx:mu-2025-1-human-capital"
+      ],
+      "missed": []
+    },
+    {
+      "id": "historical_range_trend",
+      "query_class": "trend",
+      "k": 5,
+      "recall_at_k": 0.6666666666666666,
+      "reciprocal_rank": 0.25,
+      "first_hit_rank": 4,
+      "retrieved": [
+        "fx:amd-2022-7a-intro",
+        "fx:amd-2024-7a-intro",
+        "fx:amd-2023-7a-sensitivity-note",
+        "fx:amd-2023-7a-currency",
+        "fx:amd-2024-7a-currency"
+      ],
+      "missed": [
+        "fx:amd-2022-7a-currency"
+      ]
+    },
+    {
+      "id": "ticker_alias_resolution",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.5,
+      "first_hit_rank": 2,
+      "retrieved": [
+        "fx:googl-2026-7-segment-growth",
+        "fx:googl-2026-7-advertising-demand",
+        "fx:googl-2026-7-headcount",
+        "fx:googl-2026-7-other-income",
+        "fx:googl-2026-7-capital-expenditures"
+      ],
+      "missed": []
+    },
+    {
+      "id": "all_tickers_cross_section",
+      "query_class": "synthesis",
+      "k": 5,
+      "recall_at_k": 0.8,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:avgo-2025-1-products",
+        "fx:qcom-2025-1-products",
+        "fx:mu-2025-1-available-information",
+        "fx:amd-2026-1-products",
+        "fx:nvda-2026-1-products"
+      ],
+      "missed": [
+        "fx:mu-2025-1-memory-products"
+      ]
+    },
+    {
+      "id": "earliest_available_period",
+      "query_class": "lookup",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 0.25,
+      "first_hit_rank": 4,
+      "retrieved": [
+        "fx:amzn-2022-1a-inventory-risk",
+        "fx:amzn-2022-1a-intro",
+        "fx:amzn-2022-1a-key-personnel",
+        "fx:amzn-2022-1a-delivery-network",
+        "fx:amzn-2022-1a-government-regulation"
+      ],
+      "missed": []
+    },
+    {
+      "id": "conflict_nvda_risk",
+      "query_class": "conflicting_source",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:nvda-2026-1a-supplier-view-b",
+        "fx:nvda-2026-1a-intro",
+        "fx:nvda-2026-1a-supplier-view-a",
+        "fx:nvda-2026-1a-forward-looking",
+        "fx:nvda-2026-1a-supply-concentration"
+      ],
+      "missed": []
+    },
+    {
+      "id": "conflict_meta_outlook",
+      "query_class": "conflicting_source",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:meta-2026-7-capex-view-a",
+        "fx:meta-2026-7-capex-view-b",
+        "fx:meta-2026-7-expenses-infrastructure",
+        "fx:meta-2026-7-intro",
+        "fx:meta-2026-7-tax-provision"
+      ],
+      "missed": []
+    },
+    {
+      "id": "conflict_amd_revenue",
+      "query_class": "conflicting_source",
+      "k": 5,
+      "recall_at_k": 1.0,
+      "reciprocal_rank": 1.0,
+      "first_hit_rank": 1,
+      "retrieved": [
+        "fx:amd-2026-7-gross-margin-view-b",
+        "fx:amd-2026-7-gross-margin-view-a",
+        "fx:amd-2026-7-segment-definitions",
+        "fx:amd-2026-7-revenue",
+        "fx:amd-2026-7-liquidity"
+      ],
+      "missed": []
+    }
+  ]
+}
